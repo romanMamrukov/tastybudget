@@ -1,3 +1,21 @@
-# Tasty Budget v0.4.1
-Run python -m http.server 8000; npm test (Node 18+). Five locales, three countries, family profiles, exclusions, diet, pantry, budget search, 114 generated ingredient combinations (not verified recipes). Demo prices only. Age 3+; portion multiplier manually chosen, not nutritional advice. Four modeled allergens only; unknown allergens and cross-contact not verified. Shared menu applies all family restrictions. Budget heuristic searches 12 variety levels, not global optimum. Local data only, no migration from v0.1. Browser QA pending. No paid dependencies.
-Eight-step wizard; separate recipe catalog. Browser QA pending.
+# tastybudget
+
+A browser-based Baltic meal planner with 100 original recipes. [Open the app](https://romanmamrukov.github.io/tastybudget/) or [browse prices](https://romanmamrukov.github.io/tastybudget/#prices) without an account.
+
+## Run locally
+
+From the repository root, run `python3 -m http.server 8000` and open [localhost](http://localhost:8000/). Use this only in a clean public checkout. Keep private imports and keys outside the served tree.
+
+Run `npm test` with Node 18+ and `python3 -m unittest discover -s tests -v` with Python 3.11+ and system timezone data. There are no runtime npm packages. Open [responsive layout checks](http://localhost:8000/tests/layout.html) for the widths 320, 390 and 768 px. Bump the service worker cache name with each change to the app shell or bundled price sample.
+
+## What is available
+
+- Choose Latvia, Lithuania or Estonia and the interface language on the landing page. LV, EN and RU have recipe titles and instructions. LT and ET use English recipe text.
+- Set stores, household, meals, budget, diet, exclusions, appliances, cooking time, tastes and pantry. The adult profile comes first. Solo dishes use that profile. Family dishes respect everyone included. Children under three are excluded. Portion factors and active-time estimates are planning assumptions. Overnight oats require chilling.
+- Change a meal without rebuilding the week, lock meals, skip a slot, adjust pantry quantities, choose a store comparison, copy the list and check off purchases. Favourites and plans stay in the current browser. There is no cross-device user account.
+- Photos are generated illustrations, with four local WebP sheets covering the catalogue. Toppings can differ. The app only models milk, eggs, gluten and fish in its generic ingredients. It does not check labels, cross-contact, nutritional adequacy or the safety of a specific SKU.
+- Retail snapshots, daily CSP reports, user-entered prices and simulation are separate. A Latvian plan defaults to a dated sample until usable official data is configured. Lithuania and Estonia use simulation. Prices and comparisons stay available without registration, a subscription or a generation quota.
+
+## Data and deployment
+
+The [research and pricing notes](docs/research.md) explain the competitors, source selection, price calculations and limitations. The [CSP activation guide](docs/activation.md) covers secure collection, mapping, the optional D1 database and Worker, and validation before switching the frontend. The public file `data/lv.json` starts empty. No government login, SFTP key, Cloudflare account or running schedule is included.

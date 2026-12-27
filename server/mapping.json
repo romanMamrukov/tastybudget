@@ -1,0 +1,24 @@
+{
+  "aliases": {"GTIN": "GTIN/EAN", "EAN": "GTIN/EAN"},
+  "products": {},
+  "locations": {},
+  "names": {
+    "kartupeļi sverami kg": {"id":"potato","loose":true},
+    "burkāni sverami kg": {"id":"carrot","loose":true},
+    "sīpoli sverami kg": {"id":"onion","loose":true},
+    "piens rimi 2% 1l": {"id":"milk"},
+    "piens baltais 2% 1l": {"id":"milk"},
+    "piens well done 2,0% 1l": {"id":"milk"},
+    "griķi rimi smart 4x100g": {"id":"buckwheat"},
+    "rapšu eļļa rimi smart 1l": {"id":"oil"},
+    "grieķu jogurts baltais bez piedevām 400g": {"id":"yogurt"},
+    "burkāni 1kg": {"id":"carrot"},
+    "sīpoli rimi 1kg": {"id":"onion"},
+    "kūtī dētas olas 10gab.": {"id":"egg"}
+  },
+  "promotions": {
+    "bez lojalitātes kartes":"public",
+    "ar lojalitātes karti":"card",
+    "visiem":"public"
+  }
+}

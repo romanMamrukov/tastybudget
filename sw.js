@@ -1,1 +1,18 @@
-const CACHE='tastybudget-v12';const SHELL=['./','./index.html','./style.css','./app.js','./engine.js','./manifest.json'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(p=>new Request(p,{cache:'reload'})))).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('tastybudget-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request,{cache:'no-cache'}).then(async r=>{if(r.ok){const c=await caches.open(CACHE);await c.put(e.request,r.clone())}return r}).catch(async()=>await caches.match(e.request)||(e.request.mode==='navigate'?await caches.match('./index.html'):null)||Response.error()))});
+const CACHE='tastybudget-v20';
+const SHELL=['./','./index.html','./style.css','./manifest.json','./assets/leaf.svg',
+  './assets/chicken.webp',...[0,1,2,3].map(i=>'./assets/recipes-'+i+'.webp'),
+  ...['app','catalog','ui','wizard','engine','state','pricing','prices-view','cooking','i18n',
+    'data/retail','settings'].map(name=>'./'+name+'.js')];
+const urls=new Set(SHELL.map(file=>new URL(file,self.location.href).href));
+self.addEventListener('install',event=>event.waitUntil(
+  caches.open(CACHE).then(c=>c.addAll(SHELL.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())
+));
+self.addEventListener('activate',event=>event.waitUntil(
+  caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('tastybudget-')&&k!==CACHE)
+    .map(k=>caches.delete(k)))).then(()=>self.clients.claim())
+));
+// Never intercept price feed or API requests. Expiry is enforced in Riga time.
+self.addEventListener('fetch',event=>{
+  if(event.request.method!=='GET'||!urls.has(event.request.url))return;
+  event.respondWith(caches.open(CACHE).then(async c=>await c.match(event.request)||fetch(event.request)));
+});

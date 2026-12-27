@@ -1,1 +1,9 @@
-{"name":"tastybudget","short_name":"tastybudget","start_url":"./","display":"standalone","background_color":"#f6f3eb","theme_color":"#214e3c"}
+{
+  "name":"tastybudget",
+  "short_name":"tastybudget",
+  "start_url":"./",
+  "display":"standalone",
+  "background_color":"#fcfaf5",
+  "theme_color":"#fcfaf5",
+  "icons":[{"src":"assets/leaf.svg","type":"image/svg+xml","sizes":"any"}]
+}

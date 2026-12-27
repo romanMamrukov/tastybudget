@@ -1,0 +1,14 @@
+node_modules/
+__pycache__/
+*.pyc
+.wrangler/
+.env*
+*.pem
+*.pub
+*.key
+*.csv
+*.tsv
+*.zip
+*.sqlite*
+private/
+server/wrangler.toml
