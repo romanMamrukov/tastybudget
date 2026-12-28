@@ -4,14 +4,19 @@ The app already works with a dated e-shop sample. Public CSP access in this chec
 
 ## 1. Confirm the transport with CSP
 
-Use the [CSP request form](https://www.csp.gov.lv/lv/informacijas-pakalpojumi) and your official e-address. The form supplied for this project specifies SSH-2, a 521-bit ECDSA client key, public source IP and a ten-day SFTP retention period. On the machine that will make the connection, create a dedicated key if needed.
+Use the [CSP request form](https://www.csp.gov.lv/lv/informacijas-pakalpojumi) and your official e-address. The form supplied for this project specifies SSH-2, a 521-bit ECDSA client key, public source IP and a ten-day SFTP retention period. Use the same personal Linux or WSL environment that will later run the importer. Keep it online during scheduled runs. Disconnect any VPN that might change the egress IP and check that SFTP will follow the same route. A public IP lookup cannot prove an address is fixed or dedicated.
+
+From the project directory, with Python 3.11+, OpenSSH client, Git, flock and time zone data installed, run the following as your regular user.
 
 ```sh
-umask 077
-mkdir -p "$HOME/.ssh"
-ssh-keygen -t ecdsa -b 521 -f "$HOME/.ssh/tastybudget_csp" -C tastybudget-csp
-cat "$HOME/.ssh/tastybudget_csp.pub"
+python3 server/prepare_csp.py
 ```
+
+The first run contacts [ipify](https://www.ipify.org/) over HTTPS to display the observed IPv4 and prints a follow-up command. It does not create keys. Ask your provider whether that IP is fixed for outbound traffic, and included in the existing tariff. Do not request a paid change. After confirmation, run the printed command on the same machine. If the IP differs the helper stops. Otherwise it creates or verifies a matching pair at `~/.ssh/tastybudget_csp` using [OpenSSH](https://man.openbsd.org/ssh-keygen.1). Enter the passphrase locally. The two public values appear under the matching Latvian field labels. The helper does not log in, send the form or set up automatic publication.
+
+Suggested purpose in Latvian, if requested by CSP
+
+> Lūdzu nodrošināt piekļuvi pārtikas preču cenu datiem saskaņā ar Ministru kabineta noteikumu Nr. 508 2. pielikumu. Datus izmantošu rīkā tastybudget, lai patērētāji varētu bez maksas un bez reģistrācijas salīdzināt preču cenas un aprēķināt iepirkumu groza izmaksas. Lūdzu norādīt SFTP pieslēguma parametrus, servera publiskās atslēgas nospiedumu, datņu formātu un piegādes laiku.
 
 Submit only the public key line and confirmed outbound IP. Keep the private key on that host. Use a protected SSH agent for an encrypted private key. Ask CSP to confirm the server host key fingerprint in a separate trusted channel, the account, port, specific directory, filenames, compression, charset and one example of a daily price file. Record the verified server key in a dedicated known-hosts file. The program refuses first-use trust. [OpenSSH SFTP](https://man.openbsd.org/sftp) describes batch mode.
 
