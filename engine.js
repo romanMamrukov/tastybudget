@@ -1,5 +1,5 @@
 import { catalog } from './catalog.js';
-import { optimize,ingredientRates } from './pricing.js';
+import { optimize,ingredientRates,scaledIngredient } from './pricing.js';
 export { catalog, markets, products, allergens } from './catalog.js';
 export { demoOffers, optimize } from './pricing.js';
 
@@ -26,7 +26,7 @@ export function requirements(menu, pantry={}) {
   for(const r of menu.flat()) {
     if (r.skip) continue;
     for (const [id,g] of Object.entries(r.items)) {
-      amounts[id]=(amounts[id]||0)+g*r.portions;
+      amounts[id]=(amounts[id]||0)+scaledIngredient(id,g,r.portions);
     }
   }
   const need = {};

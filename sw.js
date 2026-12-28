@@ -1,4 +1,4 @@
-const CACHE='tastybudget-v21';
+const CACHE='tastybudget-v22';
 const SHELL=['./','./index.html','./style.css','./manifest.json','./assets/leaf.svg',
   './assets/chicken.webp',...Array.from({length:100},(_,i)=>'./assets/dishes/'+i+'.webp'),
   ...['app','catalog','ui','wizard','engine','state','pricing','prices-view','cooking','i18n',

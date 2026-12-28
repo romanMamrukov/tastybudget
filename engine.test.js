@@ -180,3 +180,11 @@ test('refuse a stale rollback, mixed days, future prices or malformed promotions
   for (const patch of [{promo:{cents:25,type:'uncertain'}},{cardCents:-1},{gtin:123},{loose:'false'}])
     assert.throws(()=>parseFeed({...feed,reports:[{...sample,...patch}]}));
 });
+test('fractional family servings use whole eggs in both recipe and basket',async()=>{
+  const {scaledIngredient,ingredientCost}=await import('./pricing.js');
+  const r={items:{egg:60},portions:1.65};
+  assert.equal(scaledIngredient('egg',60,r.portions),120);
+  assert.equal(ingredientCost(r,new Map([['egg',.5]]),r.portions),60);
+  assert.equal(requirements([[r],[r],[r]],{egg:60}).egg,300);
+  assert.equal(scaledIngredient('milk',200,1.65),330);
+});

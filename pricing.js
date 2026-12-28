@@ -155,11 +155,16 @@ export function ingredientRates(offers,stores){
   }
   return rates;
 }
+// A dish can use whole eggs only. Keep the 60 g convention for pantry subtraction.
+export function scaledIngredient(id,quantity,portions){
+  const n=quantity*portions;
+  return id==='egg'?Math.max(1,Math.round(n/60))*60:n;
+}
 export function ingredientCost(recipe,rates,portions=1){
   let cost=0;
   for(const [id,g] of Object.entries(recipe.items)){
     if(!rates.has(id))return null;
-    cost+=rates.get(id)*g*portions;
+    cost+=rates.get(id)*scaledIngredient(id,g,portions);
   }
   return Math.round(cost);
 }

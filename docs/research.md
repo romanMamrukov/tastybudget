@@ -26,7 +26,7 @@ Pack quantities for canned pulses use drained weight. For the two Barbora cans t
 
 ## Calculation
 
-1. Scale each ingredient by the portion factor and combine all selected meals before subtracting pantry stock. Internally, one egg is 60 g. Piece conversions for pantry fruit and vegetables are estimates in [pricing.js](../pricing.js).
+1. Scale each ingredient by the portion factor and combine all selected meals before subtracting pantry stock. Round the number of eggs per dish to the nearest whole egg, with a minimum of one for an egg dish. Internally, one egg is 60 g. Piece conversions for pantry fruit and vegetables are estimates in [pricing.js](../pricing.js).
 2. For packaged goods, multiply the price by the ceiling of needed quantity divided by usable pack quantity. For loose goods, round the proportional price once to cents. Each line uses one product variant.
 3. Evaluate individual stores and, when selected, pairs with the second trip cost. A complete basket always outranks an incomplete one. Partial results show missing items and a subtotal without claiming a budget surplus. For example, 1,015 ml of milk at 78 cents per litre in sealed 1 L packs costs 156 cents. Add 300 g of apples at 79 cents per kg and a 269-cent box of eggs for 449 cents in the Rimi reference sample.
 4. The planner tests cost-ordered and ingredient-diversified menus. It prefers complete baskets within budget and extra variety. It does not search every menu or mix different pack sizes on a line. Replacement choices recalculate the same basket and can go over budget.

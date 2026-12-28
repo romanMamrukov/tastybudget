@@ -1,7 +1,7 @@
 import {catalog,markets,byId} from './catalog.js';
 import {familyPlan,calculate,optionsFor} from './engine.js';
 import {state as s,save,config,restore,compact,t,name,dish,money,number,measure,amount,dateLabel,refresh,reports} from './state.js';
-import {fold,today,optimize,ingredientCost,ingredientRates,purchaseKey,splitTotals} from './pricing.js';
+import {fold,today,optimize,ingredientCost,ingredientRates,scaledIngredient,purchaseKey,splitTotals} from './pricing.js';
 import {countryNames,langNames} from './i18n.js';
 import {method} from './cooking.js';
 import {brand,div,el,note,label,button,choice,heading,input,toggle,details,round,photo,icon,dialog,toast} from './ui.js';
@@ -145,7 +145,7 @@ function recipeInfo(r){
     const cost=ingredientCost(r,rates,portions);
     for(const [id,g] of Object.entries(r.items)){
       const line=div(list,'ingredient');
-      label(line,name(id),'');el(line,'b','',measure(id,g*portions));
+      label(line,name(id),'');el(line,'b','',measure(id,scaledIngredient(id,g,portions)));
     }
     note(list,t('cost')+(cost===null?' · '+t('missing'):' ≈ '+money(cost))+' · '+sourceText());
   }
