@@ -1,6 +1,10 @@
 """Convert Latvian MK 508 Annex 2 price reports into a public comparison snapshot."""
 import argparse
 import csv
+import gzip
+import io
+import zipfile
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 import os
@@ -101,7 +105,9 @@ def normalize(row, mapping):
         url=""
     price=cents(row["PAMATCENA_GAB"],True)
     unit_price=cents(row["PAMATCENA_VIENIBA"],True)
-    loose=bool(match.get("loose"))
+    loose=match.get("loose",False)
+    if not isinstance(loose,bool):
+        raise ValueError("loose must be a boolean")
     if loose and (unit!="g" or qty!=1000 or price!=unit_price):
         raise ValueError("weighed SKU requires a verified kg quote")
     data={"store":store,"retailer":row["NOSAUKUMS"],"gtin":gtin,"item":item,"date":iso(row["DATUMS"]),
@@ -112,6 +118,12 @@ def normalize(row, mapping):
           "availability":available,"storeType":typ,"url":url,"manufacturer":row.get("RAZOTAJS"),
           "origin":row.get("RAZOTAJVALSTS"),"description":row.get("APRAKSTS"),
           "other":{k:v for k,v in row.items() if v and k in HIERARCHY | {"DAUDZUMS_PAPILDU_MERVIENIBA","PAPILDU_MERVIENIBA"}}}
+    # The source supplies prices per pack and per unit. Allow one cent of rounding.
+    # A conflict is searchable but must not silently distort the basket comparison.
+    factor=1 if unit=="pcs" else 1000
+    for cost,rate in [(price,unit_price),(data["cardCents"],data["cardUnitCents"])]:
+        if cost and rate and abs(Decimal(cost)*factor/qty-rate)>1:
+            data["unknownSale"]=True
     discount=cents(row.get("CENA_AR_ATLAIDI"))
     if discount:
         conditions=row.get("ATLAIDES_NOSAC","")
@@ -125,10 +137,70 @@ def normalize(row, mapping):
     return {k:v for k,v in data.items() if v not in (None,"",[],{})}
 
 
+@contextmanager
+def report_sources(paths, max_bytes=96*1024*1024):
+    # Read in memory, never extract arbitrary archive paths into a working directory.
+    total=0
+    sources=[]
+    def add(name, stream):
+        nonlocal total
+        data=stream.read(max_bytes-total+1)
+        total+=len(data)
+        if total>max_bytes:
+            raise ValueError("uncompressed import exceeds configured limit")
+        sources.append((name,io.StringIO(data.decode("utf-8-sig"),newline="")))
+    with ExitStack() as stack:
+        for path in paths:
+            ext=path.suffix.lower()
+            if ext==".zip":
+                archive=stack.enter_context(zipfile.ZipFile(path))
+                for member in archive.infolist():
+                    if member.is_dir():
+                        continue
+                    if Path(member.filename).suffix.lower() not in (".csv",".tsv"):
+                        raise ValueError("unexpected file in price archive")
+                    with archive.open(member) as stream:
+                        add(path.name+"/"+member.filename,stream)
+            elif ext==".gz":
+                with gzip.open(path,"rb") as stream:
+                    add(path.name,stream)
+            else:
+                with path.open("rb") as stream:
+                    add(path.name,stream)
+        yield sources
+
+
+def review(feed):
+    # Private mapping aid. No proposed SKU or promotion is enabled by this report.
+    result={"date":feed["date"],"stores":{},"products":{},"locations":{},"promotions":[]}
+    conditions=set()
+    for r in feed["reports"]:
+        store=r["store"]
+        summary=result["stores"].setdefault(store,{"rows":0,"mapped":0,"restricted":0,"ingredients":[]})
+        summary["rows"]+=1
+        if r.get("id"):
+            summary["mapped"]+=1
+            if r["id"] not in summary["ingredients"]:
+                summary["ingredients"].append(r["id"])
+        else:
+            key=store+"|"+(r.get("gtin") or r["item"])
+            result["products"][key]={"item":r["item"],"quantity":r["quantity"],"unit":r["unit"],"id":None}
+        if r.get("unknownSale"):
+            summary["unitConflicts"]=summary.get("unitConflicts",0)+1
+        if r.get("restricted"):
+            summary["restricted"]+=1
+            key="|".join([store,r.get("storeType",""),r.get("availability","")])
+            result["locations"][key]=[]
+        if r.get("promo",{}).get("type")=="review":
+            conditions.add(r["promo"].get("conditions",""))
+    result["promotions"]=sorted(conditions)
+    return result
+
+
 def read_reports(files,mapping,day,delimiter=None):
     records={}
-    for path in files:
-        with path.open(encoding="utf-8-sig",newline="") as src:
+    with report_sources(files) as sources:
+        for filename,src in sources:
             first=src.readline()
             src.seek(0)
             sep=delimiter or max((";","\t",","),key=first.count)
@@ -148,7 +220,7 @@ def read_reports(files,mapping,day,delimiter=None):
                         raise ValueError("conflicting prices for the same product and availability")
                     records[key]=report
                 except (KeyError,ValueError) as exc:
-                    raise ValueError(f"{path.name}, record ending at line {reader.line_num}: {exc}") from exc
+                    raise ValueError(f"{filename}, record ending at line {reader.line_num}: {exc}") from exc
     if not records:
         raise ValueError("no price reports for "+day)
     return {"schema":1,"country":"LV","currency":"EUR","date":day,"reports":list(records.values())}
@@ -179,17 +251,21 @@ WHERE excluded.day>=active.day;""")
     return ("\n".join(lines)+"\n").encode()
 
 
-def fetch_sftp(folder):
+def fetch_sftp(folder,day=None):
     # Remote pattern is operator supplied. No remote commands, password fallback or host enrolment.
     host,user,pattern,key,known=(os.environ["CSP_"+k] for k in ("HOST","USER","PATTERN","KEY","KNOWN_HOSTS"))
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*",host) or not re.fullmatch(r"[a-zA-Z0-9_.]+[a-zA-Z0-9_.-]*",user):
         raise ValueError("invalid SFTP account")
-    if not re.fullmatch(r"[a-zA-Z0-9_/*?][a-zA-Z0-9_./*?-]*\.(csv|tsv|CSV|TSV)",pattern) or ".." in pattern:
+    if day:
+        pattern=pattern.replace("{date}",day).replace("{yyyymmdd}",day.replace("-",""))
+    if not re.fullmatch(r"[a-zA-Z0-9_/*?][a-zA-Z0-9_./*?-]*\.(?i:(?:csv|tsv)(?:\.gz)?|zip)",pattern) or ".." in pattern:
         raise ValueError("invalid SFTP file pattern")
     key,known=Path(key).resolve(strict=True),Path(known).resolve(strict=True)
     if key.stat().st_mode & 0o077:
         raise ValueError("restrict private key permissions to its owner")
     port=int(os.environ.get("CSP_PORT","22"))
+    if not 1<=port<=65535:
+        raise ValueError("invalid SFTP port")
     cmd=["sftp","-F","/dev/null","-b","-","-i",str(key),"-P",str(port),
          "-oBatchMode=yes","-oIdentitiesOnly=yes","-oStrictHostKeyChecking=yes","-oGlobalKnownHostsFile=/dev/null",
          "-oUserKnownHostsFile="+str(known),"-oConnectTimeout=20",user+"@"+host]
@@ -206,18 +282,33 @@ def main():
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--sql",type=Path)
     parser.add_argument("--expect",action="append",default=[])
+    parser.add_argument("--review",type=Path,help="private product and location mapping report")
+    parser.add_argument("--min-rows",type=int,default=1,help="minimum rows per expected store")
     args=parser.parse_args()
     if args.sftp==bool(args.files):
         parser.error("provide CSV/TSV files or --sftp")
     day=iso(args.day)
     if not day or day>datetime.now(RIGA).date().isoformat():
         parser.error("expected a day no later than today in Riga")
+    targets=[p.resolve() for p in (args.output,args.sql,args.review) if p]
+    if len(set(targets))!=len(targets) or set(targets)&{p.resolve() for p in [args.mapping,*args.files]}:
+        parser.error("use separate input and output files")
+    if args.review and ROOT.parent in args.review.resolve().parents:
+        parser.error("keep the private mapping report outside this repository")
+    if args.min_rows<1:
+        parser.error("min-rows must be positive")
     mapping=json.loads(args.mapping.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as folder:
-        feed=read_reports(fetch_sftp(folder) if args.sftp else args.files,mapping,day)
+        feed=read_reports(fetch_sftp(folder,day) if args.sftp else args.files,mapping,day)
     shops={r["store"] for r in feed["reports"]}
     if not set(args.expect)<=shops:
         raise ValueError("missing expected retailer(s): "+", ".join(sorted(set(args.expect)-shops)))
+    audit=review(feed)
+    if args.review:
+        atomic(args.review,json.dumps(audit,ensure_ascii=False,indent=2).encode())
+    for store in args.expect or shops:
+        if audit["stores"][store]["rows"]<args.min_rows:
+            raise ValueError("incomplete delivery for "+store)
     if args.output.exists() and json.loads(args.output.read_bytes()).get("date","")>day:
         raise ValueError("refusing to overwrite newer data")
     content=json.dumps(feed,separators=(",",":"),ensure_ascii=False).encode()

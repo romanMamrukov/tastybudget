@@ -42,6 +42,36 @@ export function pantryView(p,settings,redraw) {
   button(p,t('reset'),()=>{settings.pantry={};redraw()},'link','reset');
 }
 
+const availableStores=d=>d.mode==='csp'?[...new Set(freshReports().map(r=>r.store))]:shopList(d);
+export const storesValid=d=>d.stores.some(store=>availableStores(d).includes(store));
+export function storesView(p,d,redraw,go){
+  const set=(key,v)=>{d[key]=v;redraw()};
+  note(p,t('storesHelp'));
+  if(s.country==='LV')modeButtons(p,d.mode,mode=>{
+    if(d.mode===mode)return;
+    d.mode=mode;
+    d.stores=mode==='local'?[...new Set(d.local.map(r=>r.store))]:availableStores(d);
+    redraw();
+  });
+  const grid=div(p,'tiles shops');
+  for(const store of availableStores(d)){
+    const b=choice(grid,'',d.stores.includes(store),()=>set('stores',toggle(d.stores,store)),'tile');
+    storeLogo(b,store);
+  }
+  sourceNotice(p,d);
+  eligibility(p,d,redraw);
+  if(d.mode==='csp'){
+    choice(p,t('supplement'),!!d.supplement,()=>set('supplement',!d.supplement),'pill',d.supplement?'check':null);
+  }
+  if(go&&(d.mode==='local'||d.mode==='csp'))button(p,t('prices'),()=>go('prices-'+d.mode),'link','tag');
+  const g=div(p,'pills');
+  for(const n of [1,2])choice(g,t(n===1?'single':'two'),d.maxStores===n,()=>set('maxStores',n));
+  if(d.maxStores===2){
+    const row=el(p,'label','line',t('fee')+' (€)');
+    const amount=input(row,t('fee'),d.travel/100,'number');
+    amount.oninput=()=>{d.travel=Math.max(0,Math.round(+amount.value*100))};
+  }
+}
 export function wizard(step,header,root,go){
   if(!d||d.country!==s.country)d=structuredClone(s);
   d.local=s.local;
@@ -61,30 +91,7 @@ export function wizard(step,header,root,go){
   const error=div(foot,'error');error.setAttribute('role','alert');
   const next=button(foot,t(step===9?'start':'next'),advance,'primary wide','arrow');
   const set=(key,v)=>{d[key]=v;redraw()};
-  if(step===1){
-    note(p,t('storesHelp'));
-    if(s.country==='LV')modeButtons(p,d.mode,mode=>{
-      d.mode=mode;d.stores=mode==='local'?[...new Set(d.local.map(r=>r.store))]:shopList(d);redraw();
-    });
-    const grid=div(p,'tiles shops');
-    for(const store of shopList(d)){
-      const b=choice(grid,'',d.stores.includes(store),()=>set('stores',toggle(d.stores,store)),'tile');
-      storeLogo(b,store);
-    }
-    sourceNotice(p,d);
-    eligibility(p,d,redraw);
-    if(d.mode==='csp'){
-      choice(p,t('supplement'),!!d.supplement,()=>set('supplement',!d.supplement),'pill',d.supplement?'check':null);
-    }
-    if(d.mode==='local'||d.mode==='csp')button(p,t('prices'),()=>go(d.mode==='local'?'prices-local':'prices'),'link','tag');
-    const g=div(p,'pills');
-    for(const n of [1,2])choice(g,t(n===1?'single':'two'),d.maxStores===n,()=>set('maxStores',n));
-    if(d.maxStores===2){
-      const row=el(p,'label','line',t('fee')+' (€)');
-      const amount=input(row,t('fee'),d.travel/100,'number');
-      amount.oninput=()=>{d.travel=Math.max(0,Math.round(+amount.value*100))};
-    }
-  }
+  if(step===1)storesView(p,d,redraw,go);
   if(step===2){
     const adults=d.members.filter(m=>m.age>=18).length;
     const a=div(p,'panel line');heading(a,t('adults'),3);
@@ -115,7 +122,7 @@ export function wizard(step,header,root,go){
     }
     heading(p,t('repeat'),3);
     const group=div(p,'segments');
-    for(const n of [1,2,3])choice(group,n+' '+t(n===1?'day':'days').toLowerCase(),d.repeat===n,()=>set('repeat',n));
+    for(const n of [1,2,3])choice(group,n+' '+(n>1&&s.lang==='ru'?'дня':n>1&&s.lang==='et'?'päeva':t(n===1?'day':'days').toLowerCase()),d.repeat===n,()=>set('repeat',n));
   }
   if(step===4){
     const box=div(p,'panel budget');
@@ -187,7 +194,7 @@ export function wizard(step,header,root,go){
       const buttons=div(p,'votes');
       round(buttons,t('dislike'),'close',()=>vote('dislikes'));
       label(buttons,(index+1)+' / '+deck.length);
-      round(buttons,t('like'),'heart',()=>vote('likes'),true);
+      round(buttons,t('like'),'heart',()=>vote('likes'));
       button(p,t('off'),advance,'link');
     }else if(deck.length)note(p,'✓ '+deck.length+' / '+deck.length);
     else note(p,t('noRecipes'));
@@ -195,7 +202,7 @@ export function wizard(step,header,root,go){
   }
   if(step===9)pantryView(p,d,redraw);
   function advance(){
-    if(step===1&&!d.stores.length){error.textContent=t('storesHelp');return}
+    if(step===1&&!storesValid(d)){error.textContent=t('storesHelp');return}
     if(step===3&&!mealKeys.some(k=>d.meals[k]!=='off')){error.textContent=t('mealHelp');return}
     if(step<9){go('step'+(step+1));return}
     d.seed=0;

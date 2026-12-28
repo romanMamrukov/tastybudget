@@ -27,7 +27,7 @@ python3 server/import_prices.py "$TB_PRIVATE_DIR"/inbox/*.csv \
   --output "$TB_PRIVATE_DIR/lv.json" --sql "$TB_PRIVATE_DIR/publish.sql"
 ```
 
-The importer currently accepts UTF-8 CSV or TSV, including BOM, semicolons, comma decimals and repeated base/loyalty headers. It filters to the Riga date. Use `--day YYYY-MM-DD` with a separate output for historical validation. These are adapters to the published field specification. CSP’s actual file envelope and merchant-specific headers still need checking against the first delivery. Unknown columns, conflicting rows, bad values, or a missing date stop publication. Specify `--expect Rimi --expect Maxima --expect Lidl` after confirming the files that constitute a complete delivery.
+The importer accepts UTF-8 CSV or TSV (plain, gzip or a ZIP of tables), including BOM, semicolons, comma decimals and repeated base/loyalty headers. It filters to the Riga date. Use `--day YYYY-MM-DD` with a separate output for historical validation. These are adapters to the published field specification. CSP’s actual file envelope and merchant-specific headers still need checking against the first delivery. Unknown columns, conflicting rows, bad values, or a missing date stop publication. Specify `--expect Rimi --expect Maxima --expect Lidl` after confirming the files that constitute a complete delivery.
 
 Review the count of mapped products and source records. Resolve retailer-specific fields through [mapping.json](../server/mapping.json), or pass a private file via `--mapping`. Examples below are placeholders.
 
@@ -56,19 +56,47 @@ wrangler deploy
 
 Verify the response at `https://<worker-host>/v1/lv/prices` against your reviewed JSON. Set `priceURL` in [settings.js](../settings.js) to this public URL and bump the shell cache version in [sw.js](../sw.js). Deploy the frontend. The public endpoint accepts only GET and HEAD. It serves a single latest snapshot, not an archive, with no account, token or payment required. D1 stores versioned text chunks and a manifest. A failed transfer must not expose a half-written batch. Keep a single writer.
 
-## 4. Automate only after the first validated import
+## 4. Review the first delivery on the approved host
 
-Provide the following values to your private runner. Replace the pattern with the confirmed Annex 2 filename pattern. The runner accepts a single safe glob, snapshots one day at a time and removes its temporary downloads. Use an agent or an OS-managed service with narrowly scoped credentials. Never commit the environment.
+Use a private Linux host with Python 3.11+, Git, OpenSSH, IANA time zone data and util-linux. The host must have the registered outgoing address and be online at the scheduled time. No SFTP credentials belong in the static site. Start in the repository root.
 
 ```sh
-export CSP_HOST='REPLACE'
-export CSP_USER='REPLACE'
-export CSP_PORT='22'
-export CSP_PATTERN='REPLACE-*.csv'
-export CSP_KEY="$HOME/.ssh/tastybudget_csp"
-export CSP_KNOWN_HOSTS="$HOME/.ssh/csp_known_hosts"
-export TB_PRIVATE_DIR="$HOME/.local/share/tastybudget"
-sh server/sync.sh --expect Rimi --expect Maxima --expect Lidl
+umask 077
+mkdir -p "$HOME/.config/tastybudget"
+cp -n server/csp.env.example "$HOME/.config/tastybudget/csp.env"
+chmod 600 "$HOME/.config/tastybudget/csp.env"
 ```
 
-Schedule that command with the same environment after the confirmed delivery time in Europe/Riga. Check its exit status, row and mapping counts, latest date and source coverage. Retry a missed delivery later the same day. The D1 path uses [Wrangler file imports](https://developers.cloudflare.com/d1/cli-commands/). It needs a D1 write token on the runner only. If a day is missed, old prices remain labelled as historical and cannot enter a current CSP basket. To revert to static hosting, restore the relative URL, bump the shell version and redeploy. Keep consumer price access free.
+Edit your own configuration copy. Use the actual host, user, port, verified host keys and confirmed Annex 2 pattern. Keep `TB_PUBLISH='review'` for initial runs. A pattern can use `{date}` or `{yyyymmdd}` for the Riga date. Only one trusted remote pattern is accepted per run. Do not mix in scanner data. Run the following.
+
+```sh
+sh server/run.sh
+python3 -m json.tool "$HOME/.local/share/tastybudget/review.private.json" | less
+```
+
+No files are published in review mode. Check each retailer's counts, dates, GTINs, unit prices, locations, offers and ingredient matches against the delivery. Unknown SKUs, branches and conditions appear in the private review file as mapping aids. Copy approved entries into a private copy of `mapping.json` and set `TB_MAPPING` to its absolute path. An inconsistent unit price beyond one cent is flagged for review and excluded from the shopping calculation. Re-run review after mapping. Uncompressed input is limited to 96 MiB and the public snapshot to 16 MB for automatic publication.
+
+## 5. Turn on the selected publisher
+
+Configure `TB_EXPECT` with the space-separated confirmed store names, for example `Rimi Maxima Lidl` if all three are in the delivery. Set `TB_MIN_ROWS` to the minimum acceptable row count per expected retailer, based on reviewed files. Do not set these from the example alone. An incomplete file can still pass a count threshold, so monitor results.
+
+- For the existing site, choose `TB_PUBLISH='pages'` only if public Git history of past prices is acceptable. The service account needs noninteractive Git HTTPS access restricted to the tastybudget repository, with content write permission. Use a secure Git credential helper on the approved host. The publisher builds a temporary tree from the latest main, changes only `data/lv.json`, skips unchanged deliveries and uses a normal fast-forward push. It cannot replace concurrent work. Do not store tokens in remote URLs or the config file.
+- For a rolling snapshot, choose `TB_PUBLISH='d1'` after completing section 3. The runner needs a scoped D1 write token and Wrangler. This path avoids daily Git history. Keep one writer active per database.
+
+Run `sh server/run.sh` again. Once Pages has built or the Worker cache has expired, verify that the public response equals the validated local snapshot.
+
+```sh
+python3 server/check_feed.py "$HOME/.local/share/tastybudget/lv.json"
+# For D1, append --url https://<worker-host>/v1/lv/prices
+```
+
+Open [CSP prices](https://romanmamrukov.github.io/tastybudget/#prices-csp) to check the day, source rows, unit rates and coverage. Test one product with and without a loyalty card and one branch-limited offer. In the shopping list use **Change stores and prices** to switch an existing menu to the official source. Personal prices require explicit opt-in to supplement CSP.
+
+Schedule the runner on the approved host after the confirmed delivery time. An example cron configuration for a host set to Europe/Riga, with illustrative times, follows. Replace the checkout path, use the correct PATH for your tools and make the credential helper or agent available to the job.
+
+```cron
+15 9 * * * cd /opt/tastybudget && sh server/run.sh
+45 9 * * * cd /opt/tastybudget && python3 server/check_feed.py "$HOME/.local/share/tastybudget/lv.json"
+```
+
+Monitor both exit codes. Retry on missing deliveries and investigate mapping or format errors before trying to publish again. To stop automated writes, disable the schedule and set `TB_PUBLISH='review'`. No host or schedule has been configured by this repository.

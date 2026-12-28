@@ -139,3 +139,44 @@ test('personal quotes fill only missing retailer SKUs with explicit opt-in',asyn
   assert.deepEqual(eligible.map(o=>[o.id,o.source]),[['milk','CSP'],['oil','LOCAL']]);
   assert.equal(basketOffers({...settings,supplement:true},[sample],'2026-03-11').length,0);
 });
+
+test('each of the 100 images is a separate, distinct local WebP',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const contents=new Set();
+  for(const r of catalog){
+    const file=readFileSync(new URL('./assets/dishes/'+r.image+'.webp',import.meta.url));
+    assert.equal(file.toString('ascii',8,12),'WEBP');
+    assert.ok(file.length>3000);
+    contents.add(file.toString('base64'));
+  }
+  assert.equal(contents.size,100);
+});
+test('shopping checks follow quantity across store changes and old sessions',async()=>{
+  const {purchaseKey,migrateChecks,splitTotals}=await import('./pricing.js');
+  const key=purchaseKey('LV',{id:'milk',amount:120});
+  assert.equal(key,purchaseKey('LV',{id:'milk',amount:120,store:'Rimi',count:1}));
+  assert.notEqual(key,purchaseKey('LV',{id:'milk',amount:150}));
+  assert.deepEqual(migrateChecks(['LV|retail|milk|Rimi|Rimi piens|120|1','extra|Soap']),[key,'extra|Soap']);
+  const b=optimize({milk:1400,egg:120},[{store:'A',id:'milk',cents:100,pack:1000},
+    {store:'B',id:'egg',cents:200,pack:600}],['A','B'],2,50);
+  assert.deepEqual(splitTotals(b),[{store:'A',cents:200},{store:'B',cents:200}]);
+  assert.equal(b.total,450);
+});
+test('per-serving estimates use the selected stores and refuse missing prices',async()=>{
+  const {ingredientCost,ingredientRates}=await import('./pricing.js');
+  const rates=ingredientRates([{store:'A',id:'milk',cents:100,pack:1000},
+    {store:'B',id:'milk',cents:50,pack:1000}],['A']);
+  assert.equal(ingredientCost({items:{milk:150}},rates,2),30);
+  assert.equal(ingredientCost({items:{milk:150,egg:60}},rates),null);
+});
+test('refuse a stale rollback, mixed days, future prices or malformed promotions',async()=>{
+  const {canReplaceFeed}=await import('./state.js');
+  const feed={schema:1,country:'LV',currency:'EUR',date:sample.date,reports:[sample]};
+  assert.equal(canReplaceFeed([sample],[]),false);
+  assert.equal(canReplaceFeed([sample],[{date:'2026-03-09'}]),false);
+  assert.equal(canReplaceFeed([sample],[{date:'2026-03-11'}]),true);
+  assert.throws(()=>parseFeed({...feed,reports:[sample,{...sample,date:'2026-03-11'}]}));
+  assert.throws(()=>parseFeed({...feed,date:'2099-01-01',reports:[{...sample,date:'2099-01-01'}]}));
+  for (const patch of [{promo:{cents:25,type:'uncertain'}},{cardCents:-1},{gtin:123},{loose:'false'}])
+    assert.throws(()=>parseFeed({...feed,reports:[{...sample,...patch}]}));
+});

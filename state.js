@@ -1,6 +1,6 @@
 import {markets,byId} from './catalog.js';
 import {defaultMeals,mealKeys} from './engine.js';
-import {today,listings,parseFeed,unitFor,basketOffers} from './pricing.js';
+import {today,migrateChecks,listings,parseFeed,unitFor,basketOffers} from './pricing.js';
 import {translate,productName} from './i18n.js';
 import {priceURL} from './settings.js';
 import {toast} from './ui.js';
@@ -19,6 +19,7 @@ const defaults={
   favorites:[],cards:[],branches:{},local:[],checked:[],extras:[],menu:null
 };
 export const state={...defaults,...(saved||old)};
+for(const profile of [state,...Object.values(state.regions||{})])profile.checked=migrateChecks(profile.checked||[]);
 if(!Object.hasOwn(markets,state.country))state.country='LV';
 if(!['lv','lt','et','en','ru'].includes(state.lang))state.lang='lv';
 if(!Array.isArray(state.members)||!state.members.length)state.members=[person(30)];
@@ -59,8 +60,12 @@ export function restore() {
   }catch{return null}
 }
 export let reports=[];
+export let feedError=false;
 try{reports=parseFeed(read('tb-lv-feed'))}catch{}
-export const freshReports=()=>reports.filter(r=>r.date===today());
+export const freshReports=()=>reports[0]?.date===today()?reports:[];
+export function canReplaceFeed(current,incoming){
+  return !current.length||!!incoming.length&&incoming[0].date>=current[0].date;
+}
 export const offers=(s=state)=>listings(s.mode,reports,s.local,s.country,s.cards,s.branches);
 export function shopList(s=state) {
   if(s.mode==='demo' || s.mode==='local')return markets[s.country].stores;
@@ -82,12 +87,12 @@ export async function refresh() {
       if(!res.ok)throw Error();
       const data=await res.json();
       const parsed=parseFeed(data);
-      if(parsed.length || !reports.length){
-        reports=parsed;
-        try{localStorage.setItem('tb-lv-feed',JSON.stringify(data))}catch{}
-      }
+      if(!canReplaceFeed(reports,parsed))throw Error('Incomplete or older delivery');
+      feedError=false;
+      reports=parsed;
+      try{localStorage.setItem('tb-lv-feed',JSON.stringify(data))}catch{}
       return true;
-    } catch {return false}
+    } catch {feedError=true;return false}
     finally {clearTimeout(timeout);pending=null}
   })();
   return pending;

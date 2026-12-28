@@ -1,4 +1,4 @@
-import {state as s,t,name,money,number,amount,dateLabel,save,reports,freshReports,refresh,offers,shopList} from './state.js';
+import {state as s,t,name,money,number,amount,dateLabel,save,reports,feedError,freshReports,refresh,offers,shopList} from './state.js';
 import {markets,products} from './catalog.js';
 import {today,fold,unitFor} from './pricing.js';
 import {collected} from './data/retail.js';
@@ -21,6 +21,18 @@ export function sourceNotice(p,settings=s) {
   const box=div(p,'source-note');
   el(box,'strong','',sourceText(settings));
   note(box,t(({retail:'notLive',csp:'cspNote',local:'localHelp',demo:'demoNote'})[settings.mode]));
+  if(settings.mode==='csp'){
+    if(feedError)note(box,t(reports.length?'cached':'failed'),'warning');
+    if(reports.length){
+      const ids=new Set(offers(settings).filter(r=>r.usable&&settings.stores.includes(r.store)).map(r=>r.id));
+      note(box,[dateLabel(reports[0].date),t('records')+' · '+reports.length,
+        t('usable')+' · '+ids.size+' / '+Object.keys(products).length].join(' • '));
+    }
+    const a=el(box,'a','micro',t('officialInfo')+' ↗');
+    a.href='https://www.csp.gov.lv/lv/jaunums/cenu-salidzinasanas-riku-izstradataji-no-1-decembra-vares-sanemt-datus-no-csp';
+    a.rel='noopener noreferrer';a.target='_blank';
+  }
+  return box;
 }
 export function modeButtons(p,mode,fn) {
   const group=div(p,'pills');
@@ -30,7 +42,7 @@ export function modeButtons(p,mode,fn) {
 export function eligibility(p,settings,fn) {
   if(settings.mode!=='csp')return;
   for(const store of settings.stores){
-    const rows=reports.filter(r=>r.store===store && r.date===today());
+    const rows=freshReports().filter(r=>r.store===store);
     const branches=[...new Set(rows.flatMap(r=>r.branches||[]))].sort();
     const card=rows.some(r=>r.cardCents||r.promo?.type==='card');
     if(!card&&!branches.length)continue;
@@ -54,10 +66,11 @@ export function offerLink(p,o){
   }catch{}
 }
 export const unitPrice=o=>money(o.unitCents)+'/'+t(o.unit==='g'?'kg':o.unit==='ml'?'l':'pcs');
-function manual(p,draw){
+export function manual(p,draw,ingredient='',allowedStores=markets.LV.stores){
   const form=el(p,'form','panel manual');
-  const id=select(form,t('ingredients'),Object.keys(products).map(k=>[k,name(k)]),'milk',setup);
-  const store=select(form,t('branch'),markets.LV.stores.map(k=>[k,k]),'Rimi',()=>{});
+  const id=select(form,t('ingredients'),Object.keys(products).map(k=>[k,name(k)]),ingredient||'milk',setup);
+  id.disabled=!!ingredient;
+  const store=select(form,t('branch'),allowedStores.map(k=>[k,k]),allowedStores[0],()=>{});
   const q=el(form,'label','',t('qty')+' ');
   const unit=label(q,'','');
   const qty=input(q,t('qty'),1000,'number');
@@ -84,31 +97,40 @@ function manual(p,draw){
     save();draw();
   };
 }
-export function pricesPage(p,render,localFirst=false){
+export function pricesPage(p,initial=''){
   const top=div(p,'line wrap');
   heading(top,t('prices'),1);
   if(s.country==='LV')button(top,t('refresh'),async e=>{
-    e.currentTarget.disabled=true;
+    const refreshButton=e.currentTarget;
+    refreshButton.disabled=true;
     const ok=await refresh();
-    render();toast(ok?sourceText({mode:'csp'}):t('failed'));
+    if(!panel.isConnected)return;
+    refreshButton.disabled=false;
+    draw();
+    toast(ok?sourceText({mode:'csp'}):t('failed'));
   },'soft','reset');
-  let mode=s.country==='LV'?(localFirst?'local':freshReports().length?'csp':s.mode):'demo';
+  let mode=s.country==='LV'?(initial||(freshReports().length?'csp':s.mode)):'demo';
   let shop='',sort='unit',term='',count=40;
   const panel=div(p,'');
   function draw(){
     panel.replaceChildren();
     modeButtons(panel,mode,v=>{mode=v;shop='';count=40;term='';draw()});
     const settings={...s,mode,supplement:false};
+    if(mode==='csp')settings.stores=shopList(settings);
     sourceNotice(panel,settings);
     if(mode==='local')manual(panel,draw);
     if(mode==='csp'){
+      if(!reports.length)return;
       const all=div(panel,'line wrap');
       const a=el(all,'a','soft',t('download')+' · JSON');
-      const data=new Blob([JSON.stringify({schema:1,country:'LV',currency:'EUR',reports})],{type:'application/json'});
-      a.href=URL.createObjectURL(data);a.download='tastybudget-lv.json';
-      setTimeout(()=>URL.revokeObjectURL(a.href),300000);
-      if(!reports.length){a.remove();return}
-      settings.stores=shopList(settings);
+      a.href='#';a.download='tastybudget-lv.json';
+      a.onclick=()=>{
+        const data=new Blob([JSON.stringify({schema:1,country:'LV',currency:'EUR',date:reports[0].date,reports})],{type:'application/json'});
+        const url=URL.createObjectURL(data);
+        a.href=url;
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+      };
+
       eligibility(panel,settings,()=>{s.cards=settings.cards;s.branches=settings.branches;save();draw()});
     }
     const toolbar=div(panel,'toolbar');
@@ -145,9 +167,12 @@ export function pricesPage(p,render,localFirst=false){
           const d=details(row,t('details'));
           offerLink(d,o);
           if(o.gtin)note(d,'GTIN '+o.gtin);
+          if(o.description)note(d,o.description);
           if(o.manufacturer||o.origin)note(d,[o.manufacturer,o.origin].filter(Boolean).join(' · '));
           if(o.source==='CSP'){
             note(d,t('package')+' '+money(o.baseCents)+(o.cardCents?' · '+t('card')+' '+money(o.cardCents):''));
+            if(o.unitPriceCents)note(d,t('reported')+' · '+unitPrice({...o,unitCents:o.unitPriceCents})+
+              (o.cardUnitCents?' · '+t('card')+' '+unitPrice({...o,unitCents:o.cardUnitCents}):''));
             if(o.promo)note(d,[t('deal'),money(o.promo.cents),o.promo.start,o.promo.end,o.promo.conditions].filter(Boolean).join(' · '));
             if(o.availability||o.storeType)note(d,[o.storeType,o.availability].filter(Boolean).join(' · '));
           }
@@ -158,4 +183,5 @@ export function pricesPage(p,render,localFirst=false){
     list();
   }
   draw();
+  return draw;
 }

@@ -25,9 +25,20 @@ export function parseFeed(feed) {
   if (feed?.schema !== 1 || feed.country !== 'LV' || feed.currency !== 'EUR' || !Array.isArray(feed.reports)) {
     throw Error('Unsupported price file');
   }
+  const day=feed.date??feed.reports[0]?.date;
+  if(day!=null&&(!dateOK(day)||day>today()))throw Error('Invalid report date');
+  const validPrice=n=>positive(n)&&n<=99999;
   for (const r of feed.reports) {
-    if (!r || !dateOK(r.date) || !positive(r.cents) || typeof r.item !== 'string' || !r.item ||
-        typeof r.store !== 'string' || !r.store || !Number.isFinite(r.quantity) || r.quantity <= 0 ||
+    if(!r||!dateOK(r.date)||r.date!==day||!validPrice(r.cents)||
+       typeof r.item!=='string'||!r.item.trim()||typeof r.store!=='string'||!r.store.trim()||
+       ['cardCents','unitPriceCents','cardUnitCents'].some(k=>r[k]!=null&&!validPrice(r[k]))||
+       ['restricted','unknownSale','loose'].some(k=>r[k]!=null&&typeof r[k]!=='boolean')||
+       (r.gtin!=null&&(typeof r.gtin!=='string'||!/^\d{1,14}$/.test(r.gtin))))throw Error('Invalid retailer record');
+    const p=r.promo;
+    if(p!=null&&(!validPrice(p.cents)||!['public','card','review'].includes(p.type)||
+       (p.start!=null&&!dateOK(p.start))||(p.end!=null&&!dateOK(p.end))||
+       (p.start&&p.end&&p.start>p.end)))throw Error('Invalid offer');
+    if (!Number.isFinite(r.quantity) || r.quantity <= 0 ||
         !['g','ml','pcs'].includes(r.unit) || (r.unit === 'pcs' && !positive(r.quantity)) ||
         (r.id != null && (!Object.hasOwn(products,r.id) || unitFor(r.id) !== r.unit)) ||
         (r.loose && r.unit === 'pcs') || (r.branches && (!Array.isArray(r.branches) ||
@@ -120,4 +131,35 @@ export function basketOffers(settings,reports,day=today()){
   const additional=listings('local',[],local,country,[],{},day).filter(o=>
     eligible(o)&&!known.has(o.store+'|'+o.id));
   return items.concat(additional);
+}
+
+// A tick follows the required quantity, independently of prices and seller.
+export const purchaseKey=(country,row)=>[country,row.id,row.amount].join('|');
+export function migrateChecks(keys) {
+  return [...new Set(keys.map(key=>{
+    const parts=key.split('|');
+    return parts.length>=7&&parts[0]!=='extra'?
+      purchaseKey(parts[0],{id:parts[2],amount:parts.at(-2)}):key;
+  }))];
+}
+export function splitTotals(basket){
+  return basket.used.map(store=>({
+    store,cents:basket.rows.reduce((sum,r)=>sum+(r.store===store?r.total:0),0)
+  }));
+}
+export function ingredientRates(offers,stores){
+  const rates=new Map();
+  for(const o of offers){
+    if(!stores.includes(o.store)||o.usable===false||!positive(o.cents)||!(o.pack>0))continue;
+    rates.set(o.id,Math.min(rates.get(o.id)??Infinity,o.cents/o.pack));
+  }
+  return rates;
+}
+export function ingredientCost(recipe,rates,portions=1){
+  let cost=0;
+  for(const [id,g] of Object.entries(recipe.items)){
+    if(!rates.has(id))return null;
+    cost+=rates.get(id)*g*portions;
+  }
+  return Math.round(cost);
 }

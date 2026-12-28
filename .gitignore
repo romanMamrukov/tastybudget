@@ -12,3 +12,9 @@ __pycache__/
 *.sqlite*
 private/
 server/wrangler.toml
+*.gz
+*.lock
+*.private.json
+publish.sql
+csp_known_hosts
+tastybudget_csp

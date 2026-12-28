@@ -1,17 +1,17 @@
 import {catalog,markets,byId} from './catalog.js';
 import {familyPlan,calculate,optionsFor} from './engine.js';
-import {state as s,save,config,restore,compact,t,name,dish,money,number,measure,amount,refresh} from './state.js';
-import {fold,today,optimize} from './pricing.js';
+import {state as s,save,config,restore,compact,t,name,dish,money,number,measure,amount,dateLabel,refresh,reports} from './state.js';
+import {fold,today,optimize,ingredientCost,ingredientRates,purchaseKey,splitTotals} from './pricing.js';
 import {countryNames,langNames} from './i18n.js';
 import {method} from './cooking.js';
 import {brand,div,el,note,label,button,choice,heading,input,toggle,details,round,photo,icon,dialog,toast} from './ui.js';
-import {sourceText,sourceNotice,pricesPage,offerLink,unitPrice} from './prices-view.js';
-import {wizard,begin,pantryView} from './wizard.js';
+import {sourceText,sourceNotice,pricesPage,offerLink,unitPrice,manual} from './prices-view.js';
+import {wizard,begin,pantryView,storesView,storesValid} from './wizard.js';
 
 const root=document.querySelector('main');
 const header=document.querySelector('#head');
 const modal=document.querySelector('dialog');
-let selectedDay=0;
+let selectedDay=0,redrawPrices;
 let route=location.hash.slice(1)||'home';
 let day=today();
 function go(target) {
@@ -28,7 +28,8 @@ function render() {
   if(modal.open)modal.close();
   header.replaceChildren();root.replaceChildren();
   document.documentElement.lang=s.lang;
-  document.title='tastybudget · '+t(route.startsWith('step')?'plan':route);
+  const priceRoute=['prices','prices-local','prices-csp'].includes(route);
+  document.title='tastybudget · '+t(priceRoute?'prices':route.startsWith('step')?'plan':route);
   if(/^step[1-9]$/.test(route)){wizard(+route.slice(-1),header,root,go);return}
   root.className='page '+route;
   const h=div(header,'bar');
@@ -36,9 +37,9 @@ function render() {
   const nav=el(h,'nav');
   for(const [tab,key] of [['plan','plan'],['recipes','book'],['shopping','bag'],['prices','tag']]){
     if(!s.menu&&(tab==='plan'||tab==='shopping'))continue;
-    choice(nav,t(tab),route===tab,()=>go(tab),'nav',key);
+    choice(nav,t(tab),route===tab||tab==='prices'&&priceRoute,()=>go(tab),'nav',key);
   }
-  if(route==='prices'||route==='prices-local')pricesPage(root,render,route==='prices-local');
+  if(priceRoute)redrawPrices=pricesPage(root,route.split('-')[1]);
   else if(route==='recipes')recipePage();
   else if(s.menu&&['plan','shopping'].includes(route))resultPage();
   else landing();
@@ -106,13 +107,21 @@ function heart(p,r){
   },s.favorites.includes(r.id));
   b.dataset.favorite=r.id;
 }
-function recipeCard(p,r){
+function activeRates(){
+  return ingredientRates(config().offers,s.onlyStore?[s.onlyStore]:s.stores);
+}
+function recipeCard(p,r,rates){
+
   const c=el(p,'article','recipe');
   const b=button(c,'',()=>recipeInfo(r),'recipe-open');
   const pic=photo(b,r);
   const dur=label(pic,'','duration');
   icon(dur,'clock');label(dur,r.minutes+' '+t('min'),'');
   el(b,'strong','',dish(r));
+  if(rates){
+    const price=ingredientCost(r,rates);
+    if(price!==null)label(b,'≈ '+money(price)+' / '+t('per'),'recipe-cost');
+  }
   heart(c,r);
 }
 function recipeInfo(r){
@@ -129,17 +138,16 @@ function recipeInfo(r){
   const qty=el(counter,'strong');
   const plus=round(counter,'+','plus',()=>{portions=Math.min(20,portions+1);draw()});
   const list=div(p,'');
+  const rates=activeRates();
   function draw(){
     list.replaceChildren();qty.textContent=number(portions);
     minus.disabled=portions<=.5;plus.disabled=portions>=20;
-    const valid=config().offers.filter(o=>s.stores.includes(o.store));
-    let cost=0;
+    const cost=ingredientCost(r,rates,portions);
     for(const [id,g] of Object.entries(r.items)){
       const line=div(list,'ingredient');
       label(line,name(id),'');el(line,'b','',measure(id,g*portions));
-      cost+=Math.min(...valid.filter(o=>o.id===id).map(o=>o.cents/o.pack))*g*portions;
     }
-    if(Number.isFinite(cost))note(list,t('cost')+' ≈ '+money(Math.round(cost))+' · '+sourceText());
+    note(list,t('cost')+(cost===null?' · '+t('missing'):' ≈ '+money(cost))+' · '+sourceText());
   }
   draw();
   heading(p,t('method'),3);note(p,method(r,s.lang),'instructions');
@@ -156,6 +164,7 @@ function recipePage(){
   const g=div(root,'pills');
   for(const k of ['all','favorite','breakfast','dish','quick','vegetarian','vegan'])
     choice(g,t(k),filter===k,()=>{filter=k;render()},'pill',k==='favorite'?'heart':null);
+  pricingNotice();
   grid=div(root,'recipe-grid');drawCatalog();
 }
 const matches=(r,q)=>fold([...Object.values(r.title),...Object.keys(r.items).map(name)].join(' ')).includes(fold(q.trim()));
@@ -163,8 +172,30 @@ function drawCatalog(){
   grid.replaceChildren();
   const tests={all:()=>true,favorite:r=>s.favorites.includes(r.id),breakfast:r=>r.slot==='breakfast',
     dish:r=>r.slot==='main',quick:r=>r.minutes<=20,vegetarian:r=>r.tags.includes(filter),vegan:r=>r.tags.includes(filter)};
-  for(const r of catalog)if(tests[filter](r)&&matches(r,query))recipeCard(grid,r);
+  const rates=activeRates();
+  for(const r of catalog)if(tests[filter](r)&&matches(r,query))recipeCard(grid,r,rates);
   if(!grid.children.length)note(grid,t('noMatch'));
+}
+function pricingNotice(){
+  const notice=sourceNotice(root);
+  button(notice,t('reprice'),()=>{
+    const draft=structuredClone(s);
+    const p=dialog(t('reprice'),t('close'));
+    p.classList.add('price-editor');
+    function draw(){
+      p.replaceChildren();
+      heading(p,t('reprice'));
+      storesView(p,draft,draw);
+      const foot=div(p,'sticky');
+      button(foot,t('save'),()=>{
+        if(!storesValid(draft))return;
+        for(const key of ['mode','stores','cards','branches','supplement','maxStores','travel'])s[key]=draft[key];
+        s.onlyStore='';
+        save();render();
+      },'primary wide','check').disabled=!storesValid(draft);
+    }
+    draw();
+  },'link','edit');
 }
 function resultPage(){
   const menu=restore();
@@ -189,21 +220,21 @@ function resultPage(){
   }else{
     label(remaining,t('covered'));el(remaining,'strong','',basket.rows.length+' / '+(basket.rows.length+basket.missing.length));
   }
-  sourceNotice(root);
+  pricingNotice();
   if(route==='shopping')return shopping(result,conf);
   const actions=div(root,'line wrap');
   button(actions,t('shuffle'),()=>{
     const result=familyPlan({...conf,seed:++s.seed,previous:menu});
-    if(result.basket){s.menu=compact(result.menu);s.checked=[];save();render()}else toast(t('noRecipes'));
+    if(result.basket){s.menu=compact(result.menu);save();render()}else toast(t('noRecipes'));
   },'soft','reset');
   button(actions,t('shopping'),()=>go('shopping'),'primary','bag');
   selectedDay=Math.min(selectedDay,menu.length-1);
   const daybar=div(root,'daybar');
   menu.forEach((_,i)=>choice(daybar,i+1,selectedDay===i,()=>{selectedDay=i;render()},'day').setAttribute('aria-label',t('day')+' '+(i+1)));
-  function update(reset=true){s.menu=compact(menu);if(reset)s.checked=[];save();render()}
+  function update(){s.menu=compact(menu);save();render()}
   menu.forEach((recipes,i)=>{
     const row=div(root,'day-row'+(selectedDay===i?' current':''));
-    heading(row,t('day')+' '+(i+1),3);
+    heading(row,['lv','et'].includes(s.lang)?(i+1)+'. '+t('day').toLowerCase():t('day')+' '+(i+1),3);
     const entries=div(row,'day-grid');
     recipes.forEach((r,j)=>{
       const card=el(entries,'article','meal-card'+(r.skip?' skipped':''));
@@ -211,13 +242,16 @@ function resultPage(){
       photo(b,r,'thumb');
       const body=div(b,'');
       label(body,t(r.meal)+' · '+r.minutes+' '+t('min'));
-      el(body,'strong','',dish(r));note(body,t('portion')+' · '+number(r.portions));
+      el(body,'strong','',dish(r));
+      const diners=note(body,'','muted diner');
+      icon(diners,'person');
+      label(diners,t('diners')+' · '+(s.meals[r.meal]==='solo'?1:conf.members.length),'');
       const controls=div(card,'meal-tools');
       button(controls,t('swap'),()=>swap(r,conf,replacement=>{
         menu[i][j]={...replacement,meal:r.meal,portions:r.portions,locked:true,skip:false};
         update();
       }),'link','swap');
-      round(controls,t('pin'),'lock',()=>{r.locked=!r.locked;update(false)},!!r.locked);
+      round(controls,t(r.locked?'unlock':'pin'),'lock',()=>{r.locked=!r.locked;update()},!!r.locked);
       round(controls,t(r.skip?'add':'off'),r.skip?'plus':'minus',()=>{r.skip=!r.skip;r.locked=r.skip;update()},!!r.skip);
     });
   });
@@ -276,7 +310,15 @@ function shopping({need,basket},conf){
     else if(!opt.store&&opt.rows.length)note(info,t('best'));
     el(row,'b','',opt.rows.length||opt.complete?money(opt.total):'—');
   }
-  if(basket.fee)note(side,t('fee')+' '+money(basket.fee));
+  if(basket.used.length>1){
+    const box=div(side,'breakdown');
+    for(const {store,cents} of splitTotals(basket)){
+      const line=div(box,'line');label(line,store,'');el(line,'strong','',money(cents));
+    }
+    if(basket.fee)note(box,t('fee')+' '+money(basket.fee));
+    const single=overall.comparisons.find(o=>o.complete);
+    if(basket.complete&&single&&single.total>basket.total)note(box,t('savings')+' · '+money(single.total-basket.total));
+  }
   note(side,t('howAnswer'));
   button(side,t('prices'),()=>go('prices'),'link','tag');
   if(s.mode==='csp'||s.mode==='local') {
@@ -313,16 +355,32 @@ function shopping({need,basket},conf){
     heading(list,t(k),3);
     const g=div(list,'panel checklist');
     for(const o of items){
-      const key=[s.country,s.mode,o.id,o.store,o.item,o.amount,o.count].join('|');
+      const key=purchaseKey(s.country,o);
       const hint=[t('need')+' '+measure(o.id,o.amount),o.store,o.source==='LOCAL'?t('local'):'',(!o.loose&&packLabel(o))||''].filter(Boolean).join(' · ');
       const line=div(g,'purchase');
       checkRow(line,key,name(o.id),hint,o.store?money(o.total):t('missing'));
-      if(o.item||o.source==='LOCAL'){
-        const d=details(line,o.item||t('local'));
-        note(d,money(o.cents)+' / '+amount(o.quantity,o.unit)+' · '+unitPrice(o));
-        if(o.reason!=='base')note(d,t(o.reason==='deal'?'deal':'card'));
-        if(o.availability)note(d,o.availability);
-        offerLink(d,o);
+      if(!o.store&&(s.mode==='local'||s.mode==='csp'&&s.supplement)){
+        button(line,t('local')+' · '+t('add'),()=>{
+          const p=dialog(t('local'),t('close'));
+          heading(p,name(o.id));
+          note(p,t('localHelp'));
+          manual(p,render,o.id,conf.stores);
+        },'link','plus');
+      }
+      const choices=overall.comparisons.flatMap(b=>b.rows.filter(row=>row.id===o.id)).sort((a,b)=>a.total-b.total);
+      if(choices.length){
+        const d=details(line,o.item||t('details'));
+        for(const entry of choices){
+          const block=div(d,'offer-line'+(entry.store===o.store?' selected':''));
+          const title=div(block,'line');
+          el(title,'strong','',entry.store);el(title,'strong','',money(entry.total));
+          const date=entry.listingDate||entry.date;
+          note(block,[entry.item,entry.source==='LOCAL'?t('local'):'',packLabel(entry),
+            money(entry.cents)+' / '+amount(entry.quantity,entry.unit),unitPrice(entry),
+            entry.reason&&entry.reason!=='base'?t(entry.reason==='deal'?'deal':'card'):'',
+            date?dateLabel(date):'',entry.availability].filter(Boolean).join(' · '));
+          offerLink(block,entry);
+        }
       }
     }
   }
@@ -344,6 +402,8 @@ function shopping({need,basket},conf){
     e.preventDefault();const title=value.value.trim();
     if(title&&!s.extras.includes(title)){s.extras.push(title);save();render()}
   };
+  const retained=s.checked.filter(k=>checks.includes(k));
+  if(retained.length!==s.checked.length){s.checked=retained;save()}
   update();
   async function copyList(){
     const text=['tastybudget · '+sourceText(),...copy.map(([k,a])=>(s.checked.includes(k)?'✓ ':'□ ')+a),
@@ -355,15 +415,26 @@ function shopping({need,basket},conf){
     }
   }
 }
-function rollover(){
-  if(day!==today()&&!modal.open&&!route.startsWith('step'))render();
+let lastAttempt=0;
+function refreshWhenIdle(){
+  if(document.hidden||modal.open||route.startsWith('step'))return;
+  const changed=day!==today();
+  if(changed)render();
+  if(!changed&&Date.now()-lastAttempt<30*60*1000)return;
+  lastAttempt=Date.now();
+  const previous=reports;
+  refresh().then(ok=>{
+    if(modal.open||document.activeElement?.matches('input,select,textarea'))return;
+    if(previous.length===0&&reports.length===0&&ok)return;
+    if(route.startsWith('prices')&&redrawPrices)redrawPrices();
+    else if(s.mode==='csp'&&['plan','shopping','recipes'].includes(route))render();
+  });
 }
-window.addEventListener('focus',rollover);
-setInterval(rollover,30000);
+window.addEventListener('focus',refreshWhenIdle);
+document.addEventListener('visibilitychange',refreshWhenIdle);
+setInterval(refreshWhenIdle,30000);
 render();
-refresh().then(ok=>{
-  if(ok&&!modal.open&&['prices','shopping','plan'].includes(route)&&!document.activeElement?.matches('input,select,textarea'))render();
-});
+refreshWhenIdle();
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 }

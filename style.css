@@ -45,8 +45,8 @@ button span,p,strong,summary,h1,h2,h3{overflow-wrap:anywhere}
 .round{padding:0;width:42px;height:42px;flex-shrink:0}
 .round.active,.pill.selected,.nav.selected{background:var(--soft);color:var(--green);border-color:#b4d2ba}
 .round.active svg{stroke-width:2.4}
-.round[data-favorite].active,.votes .round.active{background:#fff0e8;color:var(--orange);border-color:#f6cbba}
-.round[data-favorite].active svg,.votes .round.active svg{fill:currentColor}
+.round[data-favorite].active,.votes .round:last-child{background:#fff0e8;color:var(--orange);border-color:#f6cbba}
+.round[data-favorite].active svg,.votes .round:last-child svg{fill:currentColor}
 .wide{width:100%}
 .bar,.page{width:min(1140px,91%);margin:auto}
 .bar{min-height:84px;gap:16px}
@@ -84,7 +84,9 @@ nav{gap:6px}
 .recipe{position:relative}
 .recipe-open,.meal-open,.swap-row{width:100%;padding:0;text-align:left;justify-content:flex-start}
 .recipe-open{flex-direction:column;align-items:stretch;gap:13px;font-size:1.12rem}
-.photo,.thumb,.taste,.recipe-hero{position:relative;background-size:510% 510%;background-repeat:no-repeat;background-color:#f3e8d8;border-radius:20px;aspect-ratio:1}
+.photo,.thumb,.taste,.recipe-hero{position:relative;isolation:isolate;overflow:hidden;background-color:#f3e8d8;border-radius:20px;aspect-ratio:1}
+.dish-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:-2}
+.taste:before{content:'';position:absolute;inset:0;background:linear-gradient(transparent 46%,#10150deb);z-index:-1}
 .photo{width:100%}
 .duration{position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:5px;padding:5px 9px;border-radius:30px;font-size:.78rem;background:#fffef9f2}
 .duration svg{width:15px;height:15px}
@@ -130,7 +132,7 @@ summary{font-weight:600;color:var(--green);padding:4px 0}
 .budget{text-align:center}
 .big{font-size:clamp(2.6rem,8vw,4rem);margin-top:32px;display:block;color:var(--orange)}
 input[type=range]{padding:0;margin:6px 0 22px;accent-color:var(--orange)}
-.taste{max-width:390px;margin:16px auto;touch-action:pan-y;display:flex;flex-direction:column;justify-content:flex-end;color:#fff;padding:22px;box-shadow:inset 0 -145px 90px -50px #100a03e0}
+.taste{max-width:390px;margin:16px auto;touch-action:pan-y;display:flex;flex-direction:column;justify-content:flex-end;color:#fff;padding:22px;text-shadow:0 1px 5px #0008}
 .taste .eyebrow{color:white;margin-bottom:8px}
 .votes{justify-content:center;gap:25px}
 .votes .round{width:62px;height:62px}
@@ -310,3 +312,19 @@ body:has(dialog[open]){overflow:hidden}
   .four .tile{min-height:80px;font-size:.9rem}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.source-note .link{margin:4px 0 -6px;padding-inline:0;font-size:.88rem}
+.price-editor .tile{min-height:84px}
+.price-editor .sticky{padding-bottom:0}
+.compare .breakdown{padding:14px;border-radius:12px;background:var(--soft);font-size:.92rem;margin:14px 0}
+.breakdown p{margin:8px 0 0;color:var(--green)}
+.offer-line{font-size:.85rem;border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.offer-line p{margin:4px 0;font-size:.84rem}
+.offer-line a,.quote a{overflow-wrap:anywhere}
+.offer-line .line strong:last-child{flex:none}
+.offer-line.selected{color:var(--green)}
+.quote-title,.quote details,.purchase,.check-row div,.split>div{min-width:0;overflow-wrap:anywhere}
+.source-note .line{flex-wrap:wrap}
+.diner{display:flex;align-items:center;gap:4px}
+.diner svg{width:16px;height:16px}
+.recipe-cost{font-size:.88rem;font-weight:600;color:var(--green);display:block;margin-top:6px}

@@ -91,10 +91,13 @@ export function details(p,title) {
 }
 export function photo(p,r,cls='photo') {
   const box=div(p,cls);
-  const i=r.image%25;
-  box.style.backgroundImage='url("./assets/recipes-'+Math.floor(r.image/25)+'.webp")';
-  box.style.backgroundPosition=(.35+(i%5)*24.825)+'% '+(.35+Math.floor(i/5)*24.825)+'%';
-  box.setAttribute('aria-hidden','true');
+  const img=el(box,'img','dish-image');
+  img.alt=''; // The parent card or dialog already names this dish.
+  img.width=img.height=240;
+  img.loading=cls==='photo'||cls==='thumb'?'lazy':'eager';
+  img.decoding='async';
+  img.draggable=false;
+  img.src='./assets/dishes/'+r.image+'.webp';
   return box;
 }
 export function brand(p,action) {

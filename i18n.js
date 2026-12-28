@@ -121,6 +121,15 @@ pcs|gab.|pcs|шт.|vnt.|tk
 `.trim();
 const priceCopy = `
 supplement|Trūkstošajām cenām izmantot manas šodienas cenas|Fill gaps with my prices from today|Дополнить моими ценами за сегодня|Trūkstamoms naudoti mano šiandienos kainas|Täida lüngad minu tänaste hindadega
+reprice|Mainīt veikalus un cenas|Change stores and prices|Изменить магазины и цены|Keisti parduotuves ir kainas|Muuda poode ja hindu
+savings|Ietaupījums pret vienu veikalu|Saving vs. one store|Экономия по сравнению с одним магазином|Sutaupoma perkant keliose parduotuvėse|Sääst võrreldes ühe poega
+diners|Ēdāju skaits|People|Человек|Valgytojų skaičius|Sööjaid
+unlock|Atbloķēt|Unlock|Открепить|Atrakinti|Ava lukk
+reported|Mazumtirgotāja norādītā vienības cena|Reported unit price|Цена за единицу от продавца|Pardavėjo vieneto kaina|Müüja ühikuhind
+officialInfo|CSP informācija|About the CSP data|О данных CSP|Apie CSP duomenis|CSP andmed
+records|Cenu ieraksti|Price records|Записей о ценах|Kainų įrašai|Hinnakirjeid
+usable|Recepšu produkti ar cenu|Recipe ingredients priced|Ингредиенты с ценой|Ingredientai su kaina|Hinnaga koostisosad
+cached|Saglabātā kopija. Atjaunināt neizdevās.|Saved copy. Update failed.|Сохранённая копия. Не удалось обновить.|Išsaugota kopija. Atnaujinti nepavyko.|Salvestatud koopia. Uuendamine ebaõnnestus.
 source|Cenu avots|Price source|Источник цен|Kainų šaltinis|Hindade allikas
 retail|E-veikalu cenas|E-shop prices|Цены онлайн|E. parduotuvės|E-poed
 csp|CSP dati|CSP data|Данные CSP|CSP duomenys|CSP andmed

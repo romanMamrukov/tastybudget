@@ -1,5 +1,5 @@
 import { catalog } from './catalog.js';
-import { optimize } from './pricing.js';
+import { optimize,ingredientRates } from './pricing.js';
 export { catalog, markets, products, allergens } from './catalog.js';
 export { demoOffers, optimize } from './pricing.js';
 
@@ -59,9 +59,7 @@ export function familyPlan(settings) {
   if(members.some(m=>!Number.isFinite(m.age)||m.age<3||!Number.isFinite(m.portion)||
       m.portion<=0||m.portion>2)) return {status:'unsupported'};
 
-  const rates = new Map();
-  for (const o of offers) if (o.usable!==false && stores.includes(o.store) && o.pack>0 && o.cents>0)
-    rates.set(o.id,Math.min(rates.get(o.id)??Infinity,o.cents/o.pack));
+  const rates = ingredientRates(offers,stores);
   const rank = new Map(catalog.map(r=>{
     let unknown=0, cost=0;
     for (const [id,g] of Object.entries(r.items)) {

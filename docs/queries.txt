@@ -58,3 +58,8 @@ site:barbora.lv/produkti heka fileja saldēta
 site:barbora.lv/produkti rudzu maize
 site:barbora.lv/produkti zaļie zirnīši konservēti
 site:barbora.lv/produkti kartupeļi burkāni sakņaugi kg
+
+28 December 2026 · Official price access and Annex 2
+site:csp.gov.lv pārtikas preču cenu saņemšana pieprasījums SFTP cenu salīdzināšanas rīki
+site:data.gov.lv pārtikas preču cenas mazumtirgotāju cenu salīdzināšanai dati
+site:likumi.lv Pārtikas preču cenu iesniegšanas noteikumi cenu izsekojamībai un monitoringam
